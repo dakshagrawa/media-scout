@@ -14,7 +14,7 @@ Use [scout_bridge.py](../../scripts/scout_bridge.py) to run Media Scout's determ
 ## Prerequisites
 
 - Python 3.10+ (standard library only; no extra installs required).
-- When running from an installed copy outside the repository, set `MEDIA_SCOUT_REPO_ROOT` to the local `dakshagrawa/media-scout` checkout path.
+- When copying the whole `plugins/media-scout/` directory into Antigravity's plugins folder, the bridge finds `sources.py`, `policy.py`, and `context_inventory.py` right next to `scripts/` with no extra environment variables. Set `MEDIA_SCOUT_REPO_ROOT` only if you want to point it at a different repository checkout.
 - Do not point the bridge at `.env*` files, auth stores, cookies, or live Hermes profile directories.
 
 ## Steps

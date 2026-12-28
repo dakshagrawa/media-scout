@@ -11,8 +11,15 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-PLUGIN_DIR = ROOT / "integrations" / "antigravity" / "media-scout"
+PLUGIN_DIR = ROOT / "plugins" / "media-scout"
 BRIDGE = PLUGIN_DIR / "scripts" / "scout_bridge.py"
+AGY_BUNDLE_PATHS = (
+    PLUGIN_DIR / "plugin.json",
+    PLUGIN_DIR / "agents" / "media-scout.md",
+    PLUGIN_DIR / "rules" / "AGENTS.md",
+    PLUGIN_DIR / "skills" / "media-scout-antigravity" / "SKILL.md",
+    PLUGIN_DIR / "scripts" / "scout_bridge.py",
+)
 
 ALLOWED_PLUGIN_FIELDS = {
     "name",
@@ -80,9 +87,8 @@ def test_agent_skill_and_rules_follow_least_privilege_agy_schemas():
 
 def test_antigravity_bundle_contains_no_personal_paths_tokens_or_active_mcp():
     assert not (PLUGIN_DIR / "mcp_config.json").exists()
-    for path in PLUGIN_DIR.rglob("*"):
-        if not path.is_file():
-            continue
+    for path in AGY_BUNDLE_PATHS:
+        assert path.is_file(), path
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"/home/|/Users/|[A-Za-z]:\\\\Users\\\\", text), path
         assert not re.search(r"\b(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[A-Za-z0-9_-]{12,}", text), path

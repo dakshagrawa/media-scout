@@ -36,22 +36,21 @@ class BridgeError(Exception):
         self.status = status
 
 
-def _resolve_repo_root() -> Path:
+def _resolve_plugin_dir() -> Path:
+    required = ("sources.py", "policy.py", "context_inventory.py")
     configured = os.environ.get("MEDIA_SCOUT_REPO_ROOT", "").strip()
     if configured:
-        candidate = Path(configured).expanduser().resolve()
+        candidate = Path(configured).expanduser().resolve() / "plugins" / "media-scout"
     else:
-        # Layout inside repo: integrations/antigravity/media-scout/scripts/scout_bridge.py
-        candidate = Path(__file__).resolve().parents[4]
-    plugin_dir = candidate / "plugins" / "media-scout"
-    required = ("sources.py", "policy.py", "context_inventory.py")
-    if not all((plugin_dir / name).is_file() for name in required):
+        # Layout inside repo or standalone copied plugin: plugins/media-scout/scripts/scout_bridge.py
+        candidate = Path(__file__).resolve().parents[1]
+    if not all((candidate / name).is_file() for name in required):
         raise BridgeError("media_scout_repo_root_not_found")
     return candidate
 
 
-def _load_plugin_module(repo_root: Path, filename: str, module_name: str) -> Any:
-    path = repo_root / "plugins" / "media-scout" / filename
+def _load_plugin_module(plugin_dir: Path, filename: str, module_name: str) -> Any:
+    path = plugin_dir / filename
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise BridgeError(f"cannot_load_{filename}")
@@ -222,16 +221,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        repo_root = _resolve_repo_root()
+        plugin_dir = _resolve_plugin_dir()
         if args.command == "status":
-            return cmd_status(repo_root)
+            return cmd_status(plugin_dir)
         if args.command == "parse-url":
-            return cmd_parse_url(repo_root, args.url)
+            return cmd_parse_url(plugin_dir, args.url)
         if args.command == "validate-policy":
-            return cmd_validate_policy(repo_root, args.policy_json)
+            return cmd_validate_policy(plugin_dir, args.policy_json)
         if args.command == "lookup-inventory":
             return cmd_lookup_inventory(
-                repo_root,
+                plugin_dir,
                 args.snapshot,
                 args.owner,
                 args.scope,
