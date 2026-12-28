@@ -8,6 +8,7 @@ import json
 import sqlite3
 import sys
 import tracemalloc
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -35,8 +36,13 @@ def _load_pkg():
     )
 
 
-def _seed_history(tmp_path: Path, history, *, owner="owner-a", batch_id="batch-1", rel="records/rec1.json", payload=None):
-    db = sqlite3.connect(":memory:")
+@pytest.fixture
+def history_db():
+    with closing(sqlite3.connect(":memory:")) as db:
+        yield db
+
+
+def _seed_history(db, tmp_path: Path, history, *, owner="owner-a", batch_id="batch-1", rel="records/rec1.json", payload=None):
     history.initialize_history(db)
     v1_root = tmp_path / "v1-import"
     rec_path = v1_root / rel
@@ -54,12 +60,13 @@ def _seed_history(tmp_path: Path, history, *, owner="owner-a", batch_id="batch-1
     )
     db.execute("INSERT INTO history_files VALUES(?,?,?,?)", (batch_id, rel, sha, len(raw_bytes)))
     db.commit()
-    return db, rec_path, sha, len(raw_bytes)
+    return rec_path, sha, len(raw_bytes)
 
 
-def test_valid_drift_missing_and_symlink_rejection(tmp_path: Path):
+def test_valid_drift_missing_and_symlink_rejection(tmp_path: Path, history_db):
     history, _, _ = _load_pkg()
-    db, rec_path, sha, size = _seed_history(tmp_path, history)
+    db = history_db
+    rec_path, _, _ = _seed_history(db, tmp_path, history)
 
     # Valid artifact
     res = history.get(db, "owner-a", "med-1", tmp_path)
@@ -85,9 +92,10 @@ def test_valid_drift_missing_and_symlink_rejection(tmp_path: Path):
     assert "symlink" in res_sym["error"]
 
 
-def test_oversized_grown_and_truncated_artifacts_rejected(tmp_path: Path):
+def test_oversized_grown_and_truncated_artifacts_rejected(tmp_path: Path, history_db):
     history, _, _ = _load_pkg()
-    db, rec_path, sha, size = _seed_history(tmp_path, history)
+    db = history_db
+    rec_path, _, size = _seed_history(db, tmp_path, history)
 
     # Oversized relative to configured max_bytes
     res_over = history.get(db, "owner-a", "med-1", tmp_path, max_bytes=max(1, size - 1))
@@ -105,9 +113,10 @@ def test_oversized_grown_and_truncated_artifacts_rejected(tmp_path: Path):
     assert "size mismatch" in res_trunc["error"]
 
 
-def test_owner_and_batch_isolation_in_history_get(tmp_path: Path):
+def test_owner_and_batch_isolation_in_history_get(tmp_path: Path, history_db):
     history, _, _ = _load_pkg()
-    db, rec_path, sha, size = _seed_history(tmp_path, history, owner="owner-a", batch_id="batch-z")
+    db = history_db
+    _, sha, _ = _seed_history(db, tmp_path, history, owner="owner-a", batch_id="batch-z")
     # Insert an earlier-sorting batch for another owner with the same relative_path and different hash
     db.execute("INSERT INTO history_imports VALUES(?,?,?,datetime('now'))", ("batch-a", "owner-b", "{}"))
     db.execute("INSERT INTO history_files VALUES(?,?,?,?)", ("batch-a", "records/rec1.json", "0" * 64, 999))

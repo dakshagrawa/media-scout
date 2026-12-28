@@ -13,6 +13,7 @@ The `version-one` branch and `media-scout-setup-v1.0.0` release preserve the san
 ## Start here
 
 - [Install, configure, security and qualification](plugins/media-scout/README.md)
+- [Isolated Antigravity plugin adapter](integrations/antigravity/media-scout/README.md) (read-only, disabled by default, auto-routing off)
 - [Workflow setup and operation](workflows/media-scout/README.md)
 - [Acceptance criteria](workflows/media-scout/acceptance.md)
 - [Contribution guidelines](CONTRIBUTING.md) and [security policy](SECURITY.md)
