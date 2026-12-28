@@ -18,7 +18,9 @@ AGY_BUNDLE_PATHS = (
     PLUGIN_DIR / "agents" / "media-scout.md",
     PLUGIN_DIR / "rules" / "AGENTS.md",
     PLUGIN_DIR / "skills" / "media-scout-antigravity" / "SKILL.md",
+    PLUGIN_DIR / "skills" / "media-evidence-library" / "SKILL.md",
     PLUGIN_DIR / "scripts" / "scout_bridge.py",
+    PLUGIN_DIR / "scripts" / "discord_antigravity_bridge.py",
 )
 
 ALLOWED_PLUGIN_FIELDS = {
@@ -66,10 +68,21 @@ def test_plugin_manifest_uses_only_supported_agy_fields_and_ships_disabled():
 def test_agent_skill_and_rules_follow_least_privilege_agy_schemas():
     agent_meta, agent_body = _parse_frontmatter(PLUGIN_DIR / "agents" / "media-scout.md")
     assert agent_meta["name"] == "media-scout"
+    assert agent_meta["mainAgent"] is True
     assert agent_meta["subagent"] is True
     assert agent_meta["inheritMcp"] is False
-    assert agent_meta["tools"] == ["read_file", "run_command"]
+    assert agent_meta["tools"] == [
+        "read_file",
+        "edit_file",
+        "write_file",
+        "run_command",
+        "manage_task",
+        "search_web",
+        "send_message",
+    ]
     assert "scout_bridge.py" in agent_body
+    assert "media-evidence-library" in agent_body
+    assert "flash_lite" in agent_body
     assert "#21" in agent_body and "#23" in agent_body and "#24" in agent_body
 
     skill_meta, skill_body = _parse_frontmatter(
