@@ -82,7 +82,7 @@ def test_agent_skill_and_rules_follow_least_privilege_agy_schemas():
     ]
     assert "scout_bridge.py" in agent_body
     assert "media-evidence-library" in agent_body
-    assert "flash_lite" in agent_body
+    assert "gemini-helium-low" in agent_body
     assert "#21" in agent_body and "#23" in agent_body and "#24" in agent_body
 
     skill_meta, skill_body = _parse_frontmatter(

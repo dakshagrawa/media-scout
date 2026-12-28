@@ -4,7 +4,7 @@
 Listens on one configured Discord server/channel (and optional thread) for
 media links or attachments from the configured owner, validates them offline
 via ``sources.py``, and dispatches them to Antigravity using the unified
-``media-scout`` agent and lightweight ``flash_lite`` model tier.
+``media-scout`` agent and lightweight ``gemini-helium-low`` model (Gemini Helium (Low)).
 
 Pure Python 3.10+ stdlib is used everywhere except ``discord.py``, which is
 imported lazily only when running the ``run`` subcommand.
@@ -29,7 +29,7 @@ from urllib import request as urllib_request
 from urllib.parse import urlsplit
 
 BRIDGE_VERSION = "0.1.0"
-DEFAULT_MODEL = "flash_lite"
+DEFAULT_MODEL = "gemini-helium-low"
 DEFAULT_AGENT = "media-scout"
 DEFAULT_TIMEOUT_S = 180
 DEFAULT_MAX_SEEN = 512

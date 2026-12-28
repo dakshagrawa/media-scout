@@ -9,7 +9,7 @@ Everything lives in one repository and one plugin directory (`plugins/media-scou
 | Hermes Agent | `plugin.yaml`, `__init__.py`, `discord_commands.py`, `bridge.py`, `skills/workflow/` | Experimental, opt-in |
 | Antigravity | `plugin.json`, `agents/media-scout.md`, `rules/AGENTS.md`, `skills/media-scout-antigravity/`, `scripts/scout_bridge.py` | Isolated, read-only, ships disabled |
 | Discord (via Hermes) | `plugins/media-scout/discord_commands.py` | Requires your own bot, owner ID, guild, channel, and thread |
-| Discord (via Antigravity) | `plugins/media-scout/scripts/discord_antigravity_bridge.py` | Owner-gated wrapper using `media-scout` + `flash_lite` |
+| Discord (via Antigravity) | `plugins/media-scout/scripts/discord_antigravity_bridge.py` | Owner-gated wrapper using `media-scout` + `gemini-helium-low` |
 
 The project is still experimental, not production-ready. Offline tests pass against synthetic fixtures, which does not prove live extraction works on every social site or that a local model can triage links on its own. Read [qualification notes](plugins/media-scout/QUALIFICATION.md) before turning anything live.
 
@@ -49,7 +49,7 @@ To uninstall, disable it in Customizations and delete `$HOME/.gemini/config/plug
 You have two ways to wire Discord into the same `plugins/media-scout/` folder:
 
 1. **Hermes gateway (`plugins/media-scout/discord_commands.py`):** handles explicit owner commands inside one configured thread using Hermes's live gateway session objects (`gateway.session.SessionSource` and `HERMES_SESSION_*`). It stays off unless you enable `allow_discord_intake_commands`.
-2. **Antigravity bridge (`plugins/media-scout/scripts/discord_antigravity_bridge.py`):** connects your existing Discord bot token directly to Antigravity using the `media-scout` agent, the bundled `media-evidence-library` and `workflow` skills, and the lightweight `flash_lite` model tier by default. It only admits links or safe Discord CDN media attachments from your exact owner ID, server ID, and channel ID (with optional thread scoping), strips the bot token from the child process environment, and keeps automatic routing off.
+2. **Antigravity bridge (`plugins/media-scout/scripts/discord_antigravity_bridge.py`):** connects your existing Discord bot token directly to Antigravity using the `media-scout` agent, the bundled `media-evidence-library` and `workflow` skills, and the lightweight `gemini-helium-low` model (Gemini Helium (Low) from `agy models`, with `gemini-4-hydrogen-low` as an alternative) by default. It only admits links or safe Discord CDN media attachments from your exact owner ID, server ID, and channel ID (with optional thread scoping), strips the bot token from the child process environment, and keeps automatic routing off.
 
 Do not run Hermes's Discord gateway and `discord_antigravity_bridge.py run` on the same bot token at the same time. Stop the Hermes Discord gateway first, or create a separate free bot token in the Discord Developer Portal. Never use personal Discord browser cookies or session tokens.
 
@@ -91,7 +91,7 @@ Start the live listener when you are ready:
 .venv/bin/python -I plugins/media-scout/scripts/discord_antigravity_bridge.py run
 ```
 
-By default it invokes `agy --print ... --output-format json --disable-slash-commands --model flash_lite --agent media-scout`. Set `MEDIA_SCOUT_AGY_BACKEND=conversation_service` if you prefer creating a new local Antigravity conversation instead (requires loopback `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`).
+By default it invokes `agy --print ... --output-format json --disable-slash-commands --model gemini-helium-low --agent media-scout`. Set `MEDIA_SCOUT_AGY_BACKEND=conversation_service` if you prefer creating a new local Antigravity conversation instead (requires loopback `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`).
 
 ## Why automatic routing stays off
 

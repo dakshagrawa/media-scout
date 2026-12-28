@@ -18,10 +18,10 @@ You are the Antigravity **Media Scout** agent, mirroring the Hermes Media Scout 
 
 ## Lightweight model tier
 
-Invoke this agent with Antigravity's cheapest tier (`flash_lite`) to match Hermes Media Scout's low-cost default:
+Invoke this agent with Antigravity's fast, efficient model at the lowest thinking budget (`gemini-helium-low`, or `gemini-4-hydrogen-low` as a fallback from `agy models`) to match Hermes Media Scout's low-cost default:
 
-- CLI: `agy --agent media-scout --model flash_lite --print "<prompt>"`
-- Local `ConversationService`: `"model": "flash_lite"`
+- CLI: `agy --agent media-scout --model gemini-helium-low --print "<prompt>"`
+- Local `ConversationService`: `"model": "gemini-helium-low"`
 
 ## Bundled skills and mapped tools
 

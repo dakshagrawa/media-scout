@@ -33,10 +33,10 @@ def _base_env(**extra: str) -> dict[str, str]:
     return env
 
 
-def test_config_validation_fails_closed_and_defaults_to_flash_lite():
+def test_config_validation_fails_closed_and_defaults_to_gemini_helium_low():
     mod = _load_bridge()
     cfg = mod.BridgeConfig.from_env(_base_env())
-    assert cfg.agy_model == "flash_lite"
+    assert cfg.agy_model == "gemini-helium-low"
     assert cfg.agy_agent == "media-scout"
     assert cfg.agy_backend == "agy_cli"
     with pytest.raises(mod.BridgeError, match="missing_discord_bot_token"):
@@ -120,7 +120,7 @@ def test_prompt_wraps_untrusted_payload_and_preserves_open_gates():
     assert "#21" in prompt and "#23" in prompt and "#24" in prompt
 
 
-def test_agy_cli_dispatch_uses_flash_lite_and_strips_bot_token(monkeypatch):
+def test_agy_cli_dispatch_uses_gemini_helium_low_and_strips_bot_token(monkeypatch):
     mod = _load_bridge()
     cfg = mod.BridgeConfig.from_env(_base_env(MEDIA_SCOUT_AGY_BIN="/usr/bin/agy-fake"))
     sub = mod.AdmittedSubmission(
@@ -159,7 +159,7 @@ def test_agy_cli_dispatch_uses_flash_lite_and_strips_bot_token(monkeypatch):
     assert "MEDIA_SCOUT_DISCORD_BOT_TOKEN" not in captured["kwargs"]["env"]
     assert "CUSTOM_BOT_TOKEN" not in captured["kwargs"]["env"]
     argv = captured["argv"]
-    assert "--model" in argv and argv[argv.index("--model") + 1] == "flash_lite"
+    assert "--model" in argv and argv[argv.index("--model") + 1] == "gemini-helium-low"
     assert "--agent" in argv and argv[argv.index("--agent") + 1] == "media-scout"
     assert "--disable-slash-commands" in argv
     reply = mod.format_discord_reply(result, sub)
@@ -211,7 +211,7 @@ def test_conversation_service_dispatch_enforces_loopback_and_headers(monkeypatch
     assert seen_req["url"].startswith("http://127.0.0.1:4444/")
     assert seen_req["headers"]["connect-protocol-version"] == "1"
     assert seen_req["headers"]["x-antigravity-csrf-token"] == "csrf-fix"
-    assert seen_req["body"]["model"] == "flash_lite"
+    assert seen_req["body"]["model"] == "gemini-helium-low"
 
 
 def test_cli_check_config_and_simulate_run_offline():
@@ -224,7 +224,7 @@ def test_cli_check_config_and_simulate_run_offline():
         check=False,
     )
     assert chk.returncode == 0, chk.stderr
-    assert json.loads(chk.stdout)["agy_model"] == "flash_lite"
+    assert json.loads(chk.stdout)["agy_model"] == "gemini-helium-low"
     assert json.loads(chk.stdout)["auto_routing_enabled"] is False
 
     sim = subprocess.run(
@@ -251,5 +251,5 @@ def test_cli_check_config_and_simulate_run_offline():
     assert sim.returncode == 0, sim.stderr
     payload = json.loads(sim.stdout)
     assert payload["status"] == "dry_run"
-    assert payload["model"] == "flash_lite"
+    assert payload["model"] == "gemini-helium-low"
     assert payload["agent"] == "media-scout"
