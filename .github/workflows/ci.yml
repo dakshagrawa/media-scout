@@ -39,6 +39,10 @@ jobs:
         shell: bash
         run: bash scripts/run_tests.sh -q
 
+      - name: Run dashboard settings contract
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+        run: node --test tests/dashboard/test-settings.cjs
+
       - name: Check whitespace
         shell: bash
         env:

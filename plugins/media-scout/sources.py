@@ -14,6 +14,7 @@ _SHORTCODE = re.compile(r"[A-Za-z0-9_-]{5,20}\Z", re.ASCII)
 _DIGITS = re.compile(r"[0-9]{1,128}\Z", re.ASCII)
 _YT = re.compile(r"[A-Za-z0-9_-]{11}\Z", re.ASCII)
 _HANDLE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62})\Z", re.ASCII)
+MASTODON_STATUS = re.compile(r"https://mastodon\.social/@([A-Za-z0-9_]{1,64})/([0-9]{1,32})/?\Z", re.ASCII)
 _KNOWN_HOSTS = {
     "instagram.com", "www.instagram.com", "youtube.com", "www.youtube.com", "m.youtube.com",
     "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be",
@@ -101,6 +102,15 @@ def _safe_parts(value: str):
 
 
 def parse_source_url(value: str) -> Source | None:
+    social = MASTODON_STATUS.fullmatch(value) if isinstance(value, str) else None
+    if social:
+        author, post_id = social.groups()
+        # Keep the exact previously admitted web key, including an existing trailing slash.
+        prior = parse_web_identity(value)
+        if prior is not None:
+            canonical = value.rstrip('/')
+            return Source('mastodon', post_id, prior.identity_key, value, canonical,
+                          author_title('mastodon', author, post_id) or '', 'canonical', author, post_id)
     pair = _safe_parts(value)
     if not pair:
         return None

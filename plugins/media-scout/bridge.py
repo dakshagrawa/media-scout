@@ -23,12 +23,12 @@ class BridgeError(RuntimeError):
 
 
 class NativeBridge:
-    def __init__(self, ctx, home: Path, board: str, assignee: str):
+    def __init__(self, ctx, home: Path, board: str, assignee: str | None):
         if os.name != "posix":
             raise RuntimeError("media-scout native bridge supports Linux/POSIX hosts only")
         if not isinstance(board, str) or not _SLUG.fullmatch(board):
             raise ValueError("invalid Kanban board slug")
-        if not isinstance(assignee, str) or not _SLUG.fullmatch(assignee):
+        if assignee is not None and (not isinstance(assignee, str) or not _SLUG.fullmatch(assignee)):
             raise ValueError("invalid review profile slug")
         launcher = shutil.which("hermes")
         if not launcher or not Path(launcher).is_absolute():
@@ -207,10 +207,49 @@ class NativeBridge:
                 and (metadata.get("parent_chat_id") or "") == origin["parent_chat_id"]
                 and (metadata.get("guild_id") or "") == origin["guild_id"])
 
+    def _hold_tenant(self, key: str) -> str:
+        if self.assignee is not None or not re.fullmatch(r'scout-hold:[a-f0-9]{64}', key):
+            raise BridgeError('invalid unassigned hold identity')
+        return key.replace(':', '-', 1)
+
+    def create_hold(self, key: str, title: str, body: str) -> str:
+        tenant = self._hold_tenant(key)
+        packet = self._write_packet(body)
+        try:
+            task = self._task(self._json_command(f"{self._base()} create {shlex.quote(title)} "
+                f"--body-file {shlex.quote(str(packet))} --tenant {shlex.quote(tenant)} "
+                f"--idempotency-key {shlex.quote(key)} --triage --completion-contract local-only --json"))
+            return task['id']
+        finally:
+            packet.unlink(missing_ok=True)
+
+    def find_hold(self, key: str, title: str, body: str) -> str:
+        tenant = self._hold_tenant(key)
+        tasks = self._json_command(f"{self._base()} list --tenant {shlex.quote(tenant)} --archived --json")
+        if not isinstance(tasks, list) or len(tasks) != 1:
+            raise BridgeError('no unique native hold; no create on ambiguous replay')
+        task = self._task(tasks[0])
+        if task.get('title') != title or task.get('body') != body or task.get('tenant') != tenant:
+            raise BridgeError('native hold identity mismatch')
+        return task['id']
+
+    def verify_hold(self, key: str, title: str, body: str, task_id: str) -> None:
+        tenant = self._hold_tenant(key)
+        if not isinstance(task_id, str) or not _TOKEN.fullmatch(task_id):
+            raise BridgeError('invalid native hold task ID')
+        task = self._show(task_id)
+        if (task.get('id') != task_id or task.get('title') != title or task.get('body') != body
+                or task.get('tenant') != tenant or task.get('status') != 'triage' or task.get('assignee') is not None
+                or task.get('runs') != [] or ('idempotency_key' in task and task['idempotency_key'] != key)
+                or self._subscriptions(task_id) != []):
+            raise BridgeError('native hold changed or acquired a run or subscription')
+
     def ensure_review(self, key: str, origin: dict, body: str, task_id: str = "", allow_release: Callable[[], bool] | None = None) -> dict:
         committed_id = task_id if isinstance(task_id, str) else ""
         packet = None
         try:
+            if self.assignee is None:
+                raise BridgeError('assigned review profile required')
             if not isinstance(key, str) or not _TOKEN.fullmatch(key):
                 raise BridgeError("invalid review idempotency key")
             source = self._validate_origin(origin)

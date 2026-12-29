@@ -7,6 +7,7 @@ All sources use the same trusted owner receipt → durable record → exclusive 
 | Source | Accepted content forms | Thread title prefix | Acquisition path |
 | --- | --- | --- | --- |
 | Instagram | `/reel/`, `/p/`, `/tv/` post permalinks | `instagram_` | Existing admitted Instagram tools or verified public media/browser evidence |
+| Mastodon | `mastodon.social/@author/status-id` direct local public posts | `mastodon_` | Opt-in `extract`: exact anonymous status API + fixed CDN, one progressive MP4 or ordered PNG/JPEG attachments, no redirect/account/federation |
 | YouTube | `watch?v=`, `youtu.be/`, `/shorts/`, `/embed/` | `youtube_` | Admitted yt-dlp/captions/STT and real visual inspection; do not ingest a playlist |
 | Threads | `threads.com` or legacy `threads.net` `/@author/post/ID` | `threads_` | Public native web/browser text, attached images and permitted media; do not assume an Instagram-only helper supports Threads |
 | TikTok | `/@author/video/ID`, `/@author/photo/ID`; known `vm`, `vt` and `/t/` shares | `tiktok_` | Admitted TikTok acquisition, actual audio/frames or ordered photo inspection |
@@ -17,6 +18,7 @@ All sources use the same trusted owner receipt → durable record → exclusive 
 | Vimeo | Numeric video permalinks and player embeds | `vimeo_` | Admitted finite-video extraction and actual audiovisual evidence |
 | Bluesky | `bsky.app/profile/author/post/rkey` | `bluesky_` | Public post text, attached images or admitted video extraction; author-qualified identity |
 | Optional public web article / PDF link | Exact operator-allowlisted HTTPS DNS host, conservative path and query | `web_` / `pdf_link_` with actual author | Existing admitted web extraction or PDF tools; access and contents must actually be verified |
+| Direct public still image | Queryless HTTPS `.png`, `.jpg`, or `.jpeg` | `web_` | Opt-in `extract`: exact receipt URL, anonymous HTTPS, offline first-frame PNG preview with optional local OCR; no visual interpretation |
 
 The title is a safe, case-preserving, bounded platform/content identifier, not a creator-controlled caption. Long identifiers receive a deterministic hash suffix. Existing Instagram record hashes and stored receipts are preserved.
 
