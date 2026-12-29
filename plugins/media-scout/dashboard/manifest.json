@@ -1,0 +1,10 @@
+{
+  "name": "media-scout",
+  "label": "Media Scout",
+  "description": "Configure Media Scout focus topics, context scopes, and local review.",
+  "version": "1.0.0",
+  "icon": "Settings",
+  "tab": { "path": "/media-scout" },
+  "entry": "index.js",
+  "api": "plugin_api.py"
+}
