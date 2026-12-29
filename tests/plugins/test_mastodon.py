@@ -3,6 +3,7 @@ import asyncio
 import importlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import types
@@ -19,6 +20,8 @@ STATUS = {'id': '105800770571984719', 'url': URL, 'visibility': 'public',
 
 
 def test_receipt_to_public_social_evidence(monkeypatch, tmp_path):
+    if any(shutil.which(p) is None for p in ('bwrap', 'ffmpeg', 'ffprobe')):
+        pytest.skip('requires local Bubblewrap and FFmpeg')
     plugin = load_module(monkeypatch, tmp_path)
     env = dict(PLATFORM='discord', USER_ID='owner', SCOPE_ID='7', PARENT_CHAT_ID='8',
                CHAT_ID='42', THREAD_ID='42', KEY='key')
@@ -39,7 +42,7 @@ def test_receipt_to_public_social_evidence(monkeypatch, tmp_path):
     assert plugin.parse_source_url(URL) is not None, 'missing native social identity'
     video = importlib.import_module(f'{plugin.__name__}.public_video')
     seen = []
-    data = subprocess.run(['/usr/bin/ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=96x64',
+    data = subprocess.run([shutil.which('ffmpeg'), '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=96x64',
                            '-t', '1', '-c:v', 'mpeg4', '-movflags', 'frag_keyframe+empty_moov',
                            '-f', 'mp4', 'pipe:1'], check=True, capture_output=True, timeout=10).stdout
 

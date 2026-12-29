@@ -35,9 +35,13 @@ def test_larger_local_weights_require_memory_headroom(monkeypatch, tmp_path):
     module = importlib.import_module(f'{plugin.__name__}.local_assessment')
     runtime = tmp_path / 'runtime-fixture'
     runtime.touch()
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'bwrap').touch()
+    monkeypatch.setattr(module.local_preview, 'BIN', bin_dir)
     monkeypatch.setattr(module, 'SERVER', runtime)
     monkeypatch.setattr(module, '_cpu', lambda: runtime)
-    model = tmp_path / 'fixture.gguf'
+    model = tmp_path.resolve() / 'fixture.gguf'
 
     def resize(size):
         with model.open('wb') as file:
