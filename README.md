@@ -91,7 +91,13 @@ Start the live listener when you are ready:
 .venv/bin/python -I plugins/media-scout/scripts/discord_antigravity_bridge.py run
 ```
 
-By default it invokes `agy --print ... --output-format json --disable-slash-commands --model gemini-helium-low --agent media-scout`. Set `MEDIA_SCOUT_AGY_BACKEND=conversation_service` if you prefer creating a new local Antigravity conversation instead (requires loopback `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`).
+By default it invokes `agy --print ... --output-format json --disable-slash-commands --model gemini-helium-low --agent media-scout`. Switch which agent answers Discord with one environment variable:
+
+- `MEDIA_SCOUT_AGY_BACKEND=agy_cli` (default): Antigravity on `gemini-helium-low`
+- `MEDIA_SCOUT_AGY_BACKEND=conversation_service`: creates a new local Antigravity conversation (requires loopback `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`)
+- `MEDIA_SCOUT_AGY_BACKEND=hermes_cli`: Hermes Agent via `hermes chat --query-file - --oneshot -Q --format text` (optional `MEDIA_SCOUT_HERMES_MODEL` and `MEDIA_SCOUT_WORKDIR`)
+
+Local runtime state and backlog snapshots belong under gitignored `runtime/` and are never committed.
 
 ## Why automatic routing stays off
 
