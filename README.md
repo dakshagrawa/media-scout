@@ -8,8 +8,9 @@ Everything lives in one repository and one plugin directory (`plugins/media-scou
 | --- | --- | --- |
 | Hermes Agent | `plugin.yaml`, `__init__.py`, `discord_commands.py`, `bridge.py`, `skills/workflow/` | Experimental, opt-in |
 | Antigravity | `plugin.json`, `agents/media-scout.md`, `rules/AGENTS.md`, `skills/media-scout-antigravity/`, `scripts/scout_bridge.py` | Isolated, read-only, ships disabled |
-| Discord (via Hermes) | `plugins/media-scout/discord_commands.py` | Requires your own bot, owner ID, guild, channel, and thread |
-| Discord (via Antigravity) | `plugins/media-scout/scripts/discord_antigravity_bridge.py` | Owner-gated wrapper using `media-scout` + `gemini-helium-low` |
+| Claude Code | `.claude-plugin/plugin.json`, `agents/media-scout.md`, `skills/` | Ready via `scripts/install_plugin.py --target claude` |
+| Codex / Generic CLI | `AGENTS.md`, `skills/`, `scripts/agent_router.py` | Ready via `scripts/install_plugin.py --target codex` |
+| Discord / Telegram / Slack / Teams / Google Chat / WhatsApp / Webhook | `scripts/discord_antigravity_bridge.py`, `scripts/chat_adapters.py` | Owner-gated, fail-closed, stdlib-first |
 
 The project is still experimental, not production-ready. Offline tests pass against synthetic fixtures, which does not prove live extraction works on every social site or that a local model can triage links on its own. Read [qualification notes](plugins/media-scout/QUALIFICATION.md) before turning anything live.
 
@@ -96,8 +97,46 @@ By default it invokes `agy --print ... --output-format json --disable-slash-comm
 - `MEDIA_SCOUT_AGY_BACKEND=agy_cli` (default): Antigravity on `gemini-helium-low`
 - `MEDIA_SCOUT_AGY_BACKEND=conversation_service`: creates a new local Antigravity conversation (requires loopback `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`)
 - `MEDIA_SCOUT_AGY_BACKEND=hermes_cli`: Hermes Agent via `hermes chat --query-file - --oneshot -Q --format text` (optional `MEDIA_SCOUT_HERMES_MODEL` and `MEDIA_SCOUT_WORKDIR`)
+- `MEDIA_SCOUT_AGY_BACKEND=claude_cli`: Claude Code via `claude -p --output-format json` (optional `MEDIA_SCOUT_CLAUDE_MODEL`)
+- `MEDIA_SCOUT_AGY_BACKEND=codex_cli`: Codex via `codex exec -` (optional `MEDIA_SCOUT_CODEX_MODEL`)
+- `MEDIA_SCOUT_AGY_BACKEND=generic_cli`: custom argv-only CLI from `MEDIA_SCOUT_ROUTING_CONFIG` (never `shell=True`)
 
 Local runtime state and backlog snapshots belong under gitignored `runtime/` and are never committed.
+
+## Agent-agnostic installer, routing UI, and multi-platform chat
+
+Install the same `plugins/media-scout/` folder into any supported harness (preserving any existing `.venv` and local `plugin.json` enabled flag):
+
+```bash
+python3 -I plugins/media-scout/scripts/install_plugin.py --target antigravity
+python3 -I plugins/media-scout/scripts/install_plugin.py --target hermes
+python3 -I plugins/media-scout/scripts/install_plugin.py --target claude
+python3 -I plugins/media-scout/scripts/install_plugin.py --target codex
+```
+
+Create a local, secret-free routing config (`runtime/routing_config.json`, mode `0600`) and open the loopback-only settings UI to pick your target agent, model, and per-platform allowlists:
+
+```bash
+python3 -I plugins/media-scout/scripts/agent_router.py init-config --path runtime/routing_config.json
+python3 -I plugins/media-scout/scripts/agent_router.py detect
+python3 -I plugins/media-scout/scripts/settings_ui.py --config runtime/routing_config.json
+```
+
+All bot tokens and signing secrets stay in environment variables only; `agent_router.py` refuses any config key containing `token`, `secret`, `password`, `cookie`, or `api_key`, and strips them before calling child agents.
+
+For chat platforms beyond Discord, `plugins/media-scout/scripts/chat_adapters.py` normalizes Telegram, Slack (with HMAC-SHA256 timestamp verification), Microsoft Teams, Google Chat, WhatsApp Cloud API, and a universal webhook JSON format compatible with relays such as Vercel Chat SDK:
+
+```bash
+python3 -I plugins/media-scout/scripts/chat_adapters.py list-platforms
+python3 -I plugins/media-scout/scripts/chat_adapters.py run-telegram --config runtime/routing_config.json
+python3 -I plugins/media-scout/scripts/chat_adapters.py run-webhook --config runtime/routing_config.json
+```
+
+To verify the reproducible 8-case fixture contract for gate `#21` without claiming model qualification:
+
+```bash
+python3 -I plugins/media-scout/scripts/eval_classifier_fixtures.py --dry-run
+```
 
 ## Why automatic routing stays off
 
@@ -113,14 +152,21 @@ Sharing a link never authorizes installing packages, publishing code, spending m
 ## Repository map
 
 ```text
-plugins/media-scout/            Single plugin directory for Hermes and Antigravity
+plugins/media-scout/            Single plugin directory for every supported harness
   plugin.yaml                   Hermes manifest
   plugin.json                   Antigravity manifest (disabled by default)
-  agents/                       Antigravity subagent definition
+  .claude-plugin/plugin.json    Claude Code manifest
+  AGENTS.md                     Universal instructions for Codex and CLI harnesses
+  agents/                       Agent definition (media-scout.md)
   rules/                        Least-privilege Antigravity rules
   scripts/
     scout_bridge.py             Offline stdlib CLI bridge for Antigravity
-    discord_antigravity_bridge.py  Owner-gated Discord to Antigravity wrapper
+    agent_router.py             Agent-agnostic config and safe CLI dispatcher
+    chat_adapters.py            Normalized adapters for Telegram, Slack, Teams, Chat, WhatsApp, Webhook
+    settings_ui.py              Loopback-only editable routing settings UI
+    install_plugin.py           Cross-harness plugin installer
+    eval_classifier_fixtures.py Reproducible 8-case offline fixture harness for gate #21
+    discord_antigravity_bridge.py  Owner-gated Discord bridge supporting all backends
   skills/                       workflow, media-evidence-library, and media-scout-antigravity
   discord_commands.py           Model-free Discord command handler (Hermes gateway)
   sources.py, policy.py, ...    Shared URL parsing, policy, and bookkeeping core
