@@ -37,12 +37,20 @@ MAX_CAPTION_CHARS = 2000
 MAX_REPLY_CHARS = 1900
 
 _SNOWFLAKE = re.compile(r"^[1-9][0-9]{0,19}\Z", re.ASCII)
-_ALLOWED_BACKENDS = {"agy_cli", "conversation_service", "hermes_cli", "dry_run"}
+_ALLOWED_BACKENDS = {
+    "agy_cli",
+    "conversation_service",
+    "hermes_cli",
+    "claude_cli",
+    "codex_cli",
+    "generic_cli",
+    "dry_run",
+}
 _ALLOWED_CDN_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
 _ALLOWED_MIME_PREFIXES = ("video/", "image/", "audio/")
 _ALLOWED_MIME_EXACT = {"application/pdf"}
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_SECRET_ENV_SUBSTRINGS = ("DISCORD_BOT_TOKEN", "BOT_TOKEN", "DISCORD_TOKEN")
+_SECRET_ENV_SUBSTRINGS = ("DISCORD_BOT_TOKEN", "BOT_TOKEN", "DISCORD_TOKEN", "API_KEY", "SECRET_KEY")
 
 
 class BridgeError(Exception):
@@ -65,6 +73,12 @@ class BridgeConfig:
     agy_timeout_s: int = DEFAULT_TIMEOUT_S
     hermes_bin: str = ""
     hermes_model: str = ""
+    claude_bin: str = ""
+    claude_model: str = ""
+    codex_bin: str = ""
+    codex_model: str = ""
+    generic_argv: tuple[str, ...] = ()
+    routing_config_path: str = ""
     workdir: str = ""
     reply_in_discord: bool = True
     max_seen: int = DEFAULT_MAX_SEEN
@@ -88,17 +102,45 @@ class BridgeConfig:
         if require_token and not token:
             raise BridgeError("missing_discord_bot_token")
 
-        backend = env.get("MEDIA_SCOUT_AGY_BACKEND", "agy_cli").strip() or "agy_cli"
+        routing_config_path = env.get("MEDIA_SCOUT_ROUTING_CONFIG", "").strip()
+        routed_agent = ""
+        routed_cfg: dict[str, Any] = {}
+        if routing_config_path:
+            router = _load_agent_router()
+            try:
+                loaded = router.load_routing_config(routing_config_path)
+                routed_agent, routed_cfg, _ = router.resolve_platform_route(loaded, "discord")
+            except router.RouterError as exc:
+                raise BridgeError(f"invalid_routing_config:{exc}") from exc
+
+        backend = (
+            env.get("MEDIA_SCOUT_AGY_BACKEND", "").strip()
+            or routed_agent
+            or "agy_cli"
+        )
         if backend not in _ALLOWED_BACKENDS:
             raise BridgeError("invalid_agy_backend")
 
         agy_bin = env.get("MEDIA_SCOUT_AGY_BIN", "").strip()
-        agy_model = env.get("MEDIA_SCOUT_AGY_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        agy_model = env.get("MEDIA_SCOUT_AGY_MODEL", "").strip() or (
+            str(routed_cfg.get("model") or "").strip() if routed_agent in {"agy_cli", "conversation_service", "dry_run"} else ""
+        ) or DEFAULT_MODEL
         agy_agent = env.get("MEDIA_SCOUT_AGY_AGENT", DEFAULT_AGENT).strip()
         agy_project = env.get("MEDIA_SCOUT_AGY_PROJECT", "").strip()
         hermes_bin = env.get("MEDIA_SCOUT_HERMES_BIN", "").strip()
-        hermes_model = env.get("MEDIA_SCOUT_HERMES_MODEL", "").strip()
-        workdir = env.get("MEDIA_SCOUT_WORKDIR", "").strip()
+        hermes_model = env.get("MEDIA_SCOUT_HERMES_MODEL", "").strip() or (
+            str(routed_cfg.get("model") or "").strip() if routed_agent == "hermes_cli" else ""
+        )
+        claude_bin = env.get("MEDIA_SCOUT_CLAUDE_BIN", "").strip()
+        claude_model = env.get("MEDIA_SCOUT_CLAUDE_MODEL", "").strip() or (
+            str(routed_cfg.get("model") or "").strip() if routed_agent == "claude_cli" else ""
+        )
+        codex_bin = env.get("MEDIA_SCOUT_CODEX_BIN", "").strip()
+        codex_model = env.get("MEDIA_SCOUT_CODEX_MODEL", "").strip() or (
+            str(routed_cfg.get("model") or "").strip() if routed_agent == "codex_cli" else ""
+        )
+        generic_argv = tuple(str(a) for a in (routed_cfg.get("argv") or ())) if routed_agent == "generic_cli" else ()
+        workdir = env.get("MEDIA_SCOUT_WORKDIR", "").strip() or str(routed_cfg.get("workdir") or "").strip()
         timeout_s = _parse_bounded_int(
             env.get("MEDIA_SCOUT_AGY_TIMEOUT_S", str(DEFAULT_TIMEOUT_S)),
             default=DEFAULT_TIMEOUT_S,
@@ -126,6 +168,12 @@ class BridgeConfig:
             agy_timeout_s=timeout_s,
             hermes_bin=hermes_bin,
             hermes_model=hermes_model,
+            claude_bin=claude_bin,
+            claude_model=claude_model,
+            codex_bin=codex_bin,
+            codex_model=codex_model,
+            generic_argv=generic_argv,
+            routing_config_path=routing_config_path,
             workdir=workdir,
             reply_in_discord=_parse_bool(env.get("MEDIA_SCOUT_REPLY_IN_DISCORD", "true"), True),
             max_seen=max_seen,
@@ -198,6 +246,17 @@ def _resolve_plugin_dir() -> Path:
     if not (candidate / "sources.py").is_file():
         raise BridgeError("media_scout_repo_root_not_found")
     return candidate
+
+
+def _load_agent_router() -> Any:
+    path = Path(__file__).resolve().parent / "agent_router.py"
+    spec = importlib.util.spec_from_file_location("_ms_discord_router", path)
+    if spec is None or spec.loader is None:
+        raise BridgeError("cannot_load_agent_router")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["_ms_discord_router"] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _load_sources_module(plugin_dir: Path | None = None) -> Any:
@@ -489,6 +548,95 @@ def dispatch_to_antigravity(
             "summary": summary[:MAX_REPLY_CHARS],
         }
 
+    if config.agy_backend == "claude_cli":
+        claude_bin = config.claude_bin or shutil.which("claude")
+        if not claude_bin:
+            raise BridgeError("claude_cli_not_found")
+        argv = [claude_bin, "-p", "--output-format", "json"]
+        if config.claude_model:
+            argv.extend(["--model", config.claude_model])
+        cwd = config.workdir if config.workdir and Path(config.workdir).is_dir() else None
+        try:
+            proc = subprocess.run(
+                argv,
+                input=prompt,
+                shell=False,
+                cwd=cwd,
+                env=_sanitized_child_env(env),
+                capture_output=True,
+                text=True,
+                timeout=config.agy_timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BridgeError("claude_cli_timeout") from exc
+        if proc.returncode != 0:
+            raise BridgeError(f"claude_cli_failed_exit_{proc.returncode}")
+        stdout = (proc.stdout or "").strip()
+        summary = stdout
+        try:
+            decoded = json.loads(stdout)
+            if isinstance(decoded, dict):
+                summary = str(decoded.get("result") or decoded.get("response") or decoded.get("text") or stdout)
+        except ValueError:
+            pass
+        return {
+            "status": "ok",
+            "backend": "claude_cli",
+            "model": config.claude_model or "claude-default",
+            "agent": "claude",
+            "summary": summary[:MAX_REPLY_CHARS],
+        }
+
+    if config.agy_backend == "codex_cli":
+        codex_bin = config.codex_bin or shutil.which("codex")
+        if not codex_bin:
+            raise BridgeError("codex_cli_not_found")
+        argv = [codex_bin, "exec"]
+        if config.codex_model:
+            argv.extend(["-m", config.codex_model])
+        if config.workdir and Path(config.workdir).is_dir():
+            argv.extend(["-C", config.workdir])
+        argv.append("-")
+        try:
+            proc = subprocess.run(
+                argv,
+                input=prompt,
+                shell=False,
+                env=_sanitized_child_env(env),
+                capture_output=True,
+                text=True,
+                timeout=config.agy_timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BridgeError("codex_cli_timeout") from exc
+        if proc.returncode != 0:
+            raise BridgeError(f"codex_cli_failed_exit_{proc.returncode}")
+        return {
+            "status": "ok",
+            "backend": "codex_cli",
+            "model": config.codex_model or "codex-default",
+            "agent": "codex",
+            "summary": (proc.stdout or "").strip()[:MAX_REPLY_CHARS],
+        }
+
+    if config.agy_backend == "generic_cli":
+        router = _load_agent_router()
+        try:
+            return router.dispatch_prompt(
+                prompt,
+                agent="generic_cli",
+                agent_cfg={
+                    "argv": list(config.generic_argv),
+                    "workdir": config.workdir,
+                    "timeout_s": config.agy_timeout_s,
+                },
+                environ=env,
+            )
+        except router.RouterError as exc:
+            raise BridgeError(str(exc)) from exc
+
     raise BridgeError("invalid_agy_backend")
 
 
@@ -673,6 +821,9 @@ def main(argv: list[str] | None = None) -> int:
                     "agy_agent": config.agy_agent,
                     "agy_cli_available": bool(config.agy_bin or shutil.which("agy")),
                     "hermes_cli_available": bool(config.hermes_bin or shutil.which("hermes")),
+                    "claude_cli_available": bool(config.claude_bin or shutil.which("claude")),
+                    "codex_cli_available": bool(config.codex_bin or shutil.which("codex")),
+                    "routing_config_configured": bool(config.routing_config_path),
                     "discord_py_installed": importlib.util.find_spec("discord") is not None,
                     "token_configured": bool(config.discord_bot_token),
                     "thread_scoped": bool(config.thread_id),

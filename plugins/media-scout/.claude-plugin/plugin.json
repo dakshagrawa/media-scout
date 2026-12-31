@@ -1,0 +1,20 @@
+{
+  "name": "media-scout",
+  "version": "0.1.0",
+  "description": "Agent-agnostic Media Scout plugin for URL identity parsing, v1 policy validation, multi-platform chat routing, and evidence-backed media workflows. Auto-routing stays disabled until gates #21, #23, and #24 pass.",
+  "author": {
+    "name": "Daksh Agrawal",
+    "url": "https://github.com/dakshagrawa"
+  },
+  "homepage": "https://github.com/dakshagrawa/media-scout",
+  "repository": "https://github.com/dakshagrawa/media-scout",
+  "license": "MIT",
+  "skills": [
+    "skills/media-evidence-library",
+    "skills/workflow",
+    "skills/media-scout-antigravity"
+  ],
+  "agents": [
+    "agents/media-scout.md"
+  ]
+}

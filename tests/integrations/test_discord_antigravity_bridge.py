@@ -338,3 +338,47 @@ def test_hermes_cli_dispatch_fails_closed_when_binary_missing(monkeypatch):
     )
     with pytest.raises(mod.BridgeError, match="hermes_cli_not_found"):
         mod.dispatch_to_antigravity(sub, cfg, environ={"PATH": ""})
+
+
+def test_discord_bridge_supports_routing_config_and_claude_codex_generic(monkeypatch, tmp_path):
+    mod = _load_bridge()
+    cfg_file = tmp_path / "routing.json"
+    router_mod = mod._load_agent_router()
+    rc = router_mod.default_routing_config()
+    rc["default_agent"] = "claude_cli"
+    rc["agents"]["claude_cli"]["model"] = "sonnet"
+    router_mod.save_routing_config(cfg_file, rc)
+
+    cfg = mod.BridgeConfig.from_env(_base_env(MEDIA_SCOUT_ROUTING_CONFIG=str(cfg_file), MEDIA_SCOUT_CLAUDE_BIN="claude-fake"))
+    assert cfg.agy_backend == "claude_cli"
+    assert cfg.claude_model == "sonnet"
+
+    sub = mod.AdmittedSubmission(
+        message_id="9008",
+        platform="instagram",
+        post_id="AbCdEf12345",
+        identity_key="AbCdEf12345",
+        original_url="https://www.instagram.com/reel/AbCdEf12345/",
+        canonical_url="https://www.instagram.com/reel/AbCdEf12345/",
+        caption_excerpt="caption",
+        attachments=(),
+    )
+    seen: list[dict] = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = json.dumps({"result": "ok"})
+
+    def fake_run(argv, **kwargs):
+        seen.append({"argv": argv, "kwargs": kwargs})
+        return FakeProc()
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    r_claude = mod.dispatch_to_antigravity(sub, cfg, environ={"PATH": "/usr/bin", "MEDIA_SCOUT_DISCORD_BOT_TOKEN": "tok"})
+    assert r_claude["backend"] == "claude_cli"
+    assert "MEDIA_SCOUT_DISCORD_BOT_TOKEN" not in seen[-1]["kwargs"]["env"]
+
+    codex_cfg = mod.BridgeConfig.from_env(_base_env(MEDIA_SCOUT_AGY_BACKEND="codex_cli", MEDIA_SCOUT_CODEX_BIN="codex-fake", MEDIA_SCOUT_CODEX_MODEL="mini"))
+    r_codex = mod.dispatch_to_antigravity(sub, codex_cfg, environ={"PATH": "/usr/bin"})
+    assert r_codex["backend"] == "codex_cli"
+    assert seen[-1]["argv"] == ["codex-fake", "exec", "-m", "mini", "-"]
