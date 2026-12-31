@@ -1,0 +1,21 @@
+{
+  "name": "media-scout",
+  "displayName": "Media Scout",
+  "version": "0.1.0",
+  "description": "Isolated, read-only Antigravity adapter for Media Scout URL identity parsing, v1 behavior-policy validation, and operator-snapshot inventory lookup. Auto-routing stays disabled with no Discord or cookie access.",
+  "author": {
+    "name": "Daksh Agrawal",
+    "url": "https://github.com/dakshagrawa"
+  },
+  "homepage": "https://github.com/dakshagrawa/media-scout",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dakshagrawa/media-scout"
+  },
+  "disabled": true,
+  "suggestedPrompts": [
+    "Normalize a public media URL using Media Scout without fetching it",
+    "Validate a Media Scout v1 behavior policy JSON and confirm auto-routing stays off",
+    "Check a Media Scout context inventory snapshot for an allowed scope"
+  ]
+}
