@@ -37,7 +37,7 @@ MAX_CAPTION_CHARS = 2000
 MAX_REPLY_CHARS = 1900
 
 _SNOWFLAKE = re.compile(r"^[1-9][0-9]{0,19}\Z", re.ASCII)
-_ALLOWED_BACKENDS = {"agy_cli", "conversation_service", "dry_run"}
+_ALLOWED_BACKENDS = {"agy_cli", "conversation_service", "hermes_cli", "dry_run"}
 _ALLOWED_CDN_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
 _ALLOWED_MIME_PREFIXES = ("video/", "image/", "audio/")
 _ALLOWED_MIME_EXACT = {"application/pdf"}
@@ -63,6 +63,9 @@ class BridgeConfig:
     agy_agent: str = DEFAULT_AGENT
     agy_project: str = ""
     agy_timeout_s: int = DEFAULT_TIMEOUT_S
+    hermes_bin: str = ""
+    hermes_model: str = ""
+    workdir: str = ""
     reply_in_discord: bool = True
     max_seen: int = DEFAULT_MAX_SEEN
 
@@ -93,6 +96,9 @@ class BridgeConfig:
         agy_model = env.get("MEDIA_SCOUT_AGY_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
         agy_agent = env.get("MEDIA_SCOUT_AGY_AGENT", DEFAULT_AGENT).strip()
         agy_project = env.get("MEDIA_SCOUT_AGY_PROJECT", "").strip()
+        hermes_bin = env.get("MEDIA_SCOUT_HERMES_BIN", "").strip()
+        hermes_model = env.get("MEDIA_SCOUT_HERMES_MODEL", "").strip()
+        workdir = env.get("MEDIA_SCOUT_WORKDIR", "").strip()
         timeout_s = _parse_bounded_int(
             env.get("MEDIA_SCOUT_AGY_TIMEOUT_S", str(DEFAULT_TIMEOUT_S)),
             default=DEFAULT_TIMEOUT_S,
@@ -118,6 +124,9 @@ class BridgeConfig:
             agy_agent=agy_agent,
             agy_project=agy_project,
             agy_timeout_s=timeout_s,
+            hermes_bin=hermes_bin,
+            hermes_model=hermes_model,
+            workdir=workdir,
             reply_in_discord=_parse_bool(env.get("MEDIA_SCOUT_REPLY_IN_DISCORD", "true"), True),
             max_seen=max_seen,
         )
@@ -361,10 +370,12 @@ def dispatch_to_antigravity(
             argv.extend(["--agent", config.agy_agent])
         if config.agy_project:
             argv.extend(["--project", config.agy_project])
+        cwd = config.workdir if config.workdir and Path(config.workdir).is_dir() else None
         try:
             proc = subprocess.run(
                 argv,
                 shell=False,
+                cwd=cwd,
                 env=_sanitized_child_env(env),
                 capture_output=True,
                 text=True,
@@ -434,6 +445,48 @@ def dispatch_to_antigravity(
             "model": config.agy_model,
             "agent": config.agy_agent,
             "conversation_id": conv_id,
+        }
+
+    if config.agy_backend == "hermes_cli":
+        hermes_bin = config.hermes_bin or shutil.which("hermes")
+        if not hermes_bin:
+            raise BridgeError("hermes_cli_not_found")
+        argv = [
+            hermes_bin,
+            "chat",
+            "--query-file",
+            "-",
+            "--oneshot",
+            "-Q",
+            "--format",
+            "text",
+        ]
+        if config.hermes_model:
+            argv.extend(["-m", config.hermes_model])
+        if config.workdir and Path(config.workdir).is_dir():
+            argv.extend(["--in", config.workdir])
+        try:
+            proc = subprocess.run(
+                argv,
+                input=prompt,
+                shell=False,
+                env=_sanitized_child_env(env),
+                capture_output=True,
+                text=True,
+                timeout=config.agy_timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BridgeError("hermes_cli_timeout") from exc
+        if proc.returncode != 0:
+            raise BridgeError(f"hermes_cli_failed_exit_{proc.returncode}")
+        summary = (proc.stdout or "").strip()
+        return {
+            "status": "ok",
+            "backend": "hermes_cli",
+            "model": config.hermes_model or "hermes-default",
+            "agent": "hermes",
+            "summary": summary[:MAX_REPLY_CHARS],
         }
 
     raise BridgeError("invalid_agy_backend")
@@ -619,6 +672,7 @@ def main(argv: list[str] | None = None) -> int:
                     "agy_model": config.agy_model,
                     "agy_agent": config.agy_agent,
                     "agy_cli_available": bool(config.agy_bin or shutil.which("agy")),
+                    "hermes_cli_available": bool(config.hermes_bin or shutil.which("hermes")),
                     "discord_py_installed": importlib.util.find_spec("discord") is not None,
                     "token_configured": bool(config.discord_bot_token),
                     "thread_scoped": bool(config.thread_id),

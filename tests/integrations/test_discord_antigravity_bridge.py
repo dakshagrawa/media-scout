@@ -253,3 +253,88 @@ def test_cli_check_config_and_simulate_run_offline():
     assert payload["status"] == "dry_run"
     assert payload["model"] == "gemini-helium-low"
     assert payload["agent"] == "media-scout"
+
+
+def test_hermes_cli_dispatch_uses_stdin_optional_flags_and_strips_bot_token(monkeypatch, tmp_path):
+    mod = _load_bridge()
+    workdir = tmp_path / "ws"
+    workdir.mkdir()
+    cfg = mod.BridgeConfig.from_env(
+        _base_env(
+            MEDIA_SCOUT_AGY_BACKEND="hermes_cli",
+            MEDIA_SCOUT_HERMES_BIN="/usr/bin/hermes-fake",
+            MEDIA_SCOUT_HERMES_MODEL="gpt-6-luna",
+            MEDIA_SCOUT_WORKDIR=str(workdir),
+        )
+    )
+    sub = mod.AdmittedSubmission(
+        message_id="9006",
+        platform="instagram",
+        post_id="AbCdEf12345",
+        identity_key="AbCdEf12345",
+        original_url="https://www.instagram.com/reel/AbCdEf12345/",
+        canonical_url="https://www.instagram.com/reel/AbCdEf12345/",
+        caption_excerpt="caption",
+        attachments=(),
+    )
+    captured: dict = {}
+
+    class FakeProc:
+        returncode = 0
+        stdout = "Hermes summary @here"
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["kwargs"] = kwargs
+        return FakeProc()
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    result = mod.dispatch_to_antigravity(
+        sub,
+        cfg,
+        environ={
+            "PATH": "/usr/bin",
+            "MEDIA_SCOUT_DISCORD_BOT_TOKEN": "fixture-secret",
+            "CUSTOM_BOT_TOKEN": "fixture-secret-2",
+        },
+    )
+    assert result["status"] == "ok"
+    assert result["backend"] == "hermes_cli"
+    assert result["agent"] == "hermes"
+    assert result["model"] == "gpt-6-luna"
+    assert captured["kwargs"]["shell"] is False
+    assert "<untrusted_media_submission>" in captured["kwargs"]["input"]
+    assert "MEDIA_SCOUT_DISCORD_BOT_TOKEN" not in captured["kwargs"]["env"]
+    assert "CUSTOM_BOT_TOKEN" not in captured["kwargs"]["env"]
+    argv = captured["argv"]
+    assert argv[:7] == [
+        "/usr/bin/hermes-fake",
+        "chat",
+        "--query-file",
+        "-",
+        "--oneshot",
+        "-Q",
+        "--format",
+    ]
+    assert argv[7] == "text"
+    assert "-m" in argv and argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert "--in" in argv and argv[argv.index("--in") + 1] == str(workdir)
+    assert "@here" not in mod.format_discord_reply(result, sub)
+
+
+def test_hermes_cli_dispatch_fails_closed_when_binary_missing(monkeypatch):
+    mod = _load_bridge()
+    cfg = mod.BridgeConfig.from_env(_base_env(MEDIA_SCOUT_AGY_BACKEND="hermes_cli"))
+    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+    sub = mod.AdmittedSubmission(
+        message_id="9007",
+        platform="youtube",
+        post_id="dQw4w9WgXcQ",
+        identity_key="youtube:dQw4w9WgXcQ",
+        original_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        canonical_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        caption_excerpt="",
+        attachments=(),
+    )
+    with pytest.raises(mod.BridgeError, match="hermes_cli_not_found"):
+        mod.dispatch_to_antigravity(sub, cfg, environ={"PATH": ""})
