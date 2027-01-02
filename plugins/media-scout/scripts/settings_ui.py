@@ -27,7 +27,7 @@ from typing import Any
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY_BYTES = 32 * 1024
 
-_HTML_TEMPLATE = """<!doctype html>
+_HTML_TEMPLATE = r"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -355,7 +355,7 @@ _HTML_TEMPLATE = """<!doctype html>
         "# Slack / Webhook:",
         "export MEDIA_SCOUT_SLACK_SIGNING_SECRET=\"<your-slack-signing-secret>\"",
         "export MEDIA_SCOUT_WEBHOOK_SECRET=\"<your-webhook-secret>\"",
-      ].join("\\n");
+      ].join("\n");
     }
 
     function collectConfig() {
@@ -538,7 +538,7 @@ def create_server(
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/":
-                html = _HTML_TEMPLATE.replace("__CSRF_TOKEN__", csrf).encode("utf-8")
+                html = _HTML_TEMPLATE.replace('"__CSRF_TOKEN__"', json.dumps(csrf)).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self._security_headers()

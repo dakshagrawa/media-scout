@@ -1,9 +1,12 @@
 """Offline tests for plugins/media-scout/scripts/settings_ui.py."""
 from __future__ import annotations
 
+from html.parser import HTMLParser
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import threading
 from urllib import error as urllib_error
@@ -44,12 +47,48 @@ def test_settings_ui_auth_save_and_simulate(tmp_path):
             urllib_request.urlopen(f"{base}/api/state", timeout=5)
         assert exc_info.value.code == 401
 
-        # HTML page loads with security headers.
+        # HTML page loads with security headers and valid inline JS.
         with urllib_request.urlopen(f"{base}/", timeout=5) as resp:
             assert resp.status == 200
             assert resp.headers.get("X-Frame-Options") == "DENY"
             assert resp.headers.get("X-Content-Type-Options") == "nosniff"
-            assert b"Media Scout Routing Settings" in resp.read()
+            html = resp.read().decode("utf-8")
+            assert "Media Scout Routing Settings" in html
+            assert 'export MEDIA_SCOUT_ROUTING_CONFIG=""' not in html
+            assert 'export MEDIA_SCOUT_ROUTING_CONFIG=\\"' in html
+            class _ScriptExtractor(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self._in_script = False
+                    self.parts: list[str] = []
+
+                def handle_starttag(self, tag, attrs):
+                    if tag.lower() == "script":
+                        self._in_script = True
+
+                def handle_endtag(self, tag):
+                    if tag.lower() == "script":
+                        self._in_script = False
+
+                def handle_data(self, data):
+                    if self._in_script:
+                        self.parts.append(data)
+
+            parser = _ScriptExtractor()
+            parser.feed(html)
+            script_src = "".join(parser.parts)
+            assert script_src.strip()
+            assert 'const TOKEN = "fixed-test-token";' in script_src
+            if shutil.which("node"):
+                js_file = tmp_path / "inline_check.js"
+                js_file.write_text(script_src, encoding="utf-8")
+                chk = subprocess.run(
+                    ["node", "--check", str(js_file)],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                assert chk.returncode == 0, chk.stderr
 
         # Authenticated GET /api/state returns defaults.
         req = urllib_request.Request(f"{base}/api/state", headers={"X-Media-Scout-Token": token})
