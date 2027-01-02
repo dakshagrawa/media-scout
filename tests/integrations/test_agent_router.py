@@ -184,3 +184,49 @@ def test_cli_init_set_route_and_detect(tmp_path):
     )
     assert det.returncode == 0, det.stderr
     assert json.loads(det.stdout)["auto_routing_enabled"] is False
+
+
+def test_bool_timeout_ignored(monkeypatch):
+    mod = _load_router()
+    captured: dict = {}
+
+    class FakeProc:
+        returncode = 0
+        stdout = json.dumps({"result": "ok"})
+
+    def fake_run(argv, **kwargs):
+        captured["timeout"] = kwargs["timeout"]
+        return FakeProc()
+
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    mod.dispatch_prompt(
+        "hi",
+        agent="claude_cli",
+        agent_cfg={"bin": "claude-fake", "timeout_s": True},
+        environ={"PATH": "/usr/bin"},
+    )
+    assert captured["timeout"] == mod.DEFAULT_TIMEOUT_S
+
+
+def test_generic_cli_model_refused(tmp_path):
+    cfg_path = tmp_path / "routing.json"
+    subprocess.run([sys.executable, "-I", str(ROUTER_PATH), "init-config", "--path", str(cfg_path)], check=True)
+    bad = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(ROUTER_PATH),
+            "set-route",
+            "--path",
+            str(cfg_path),
+            "--default-agent",
+            "generic_cli",
+            "--model",
+            "should-fail",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad.returncode == 1
+    assert json.loads(bad.stdout)["reason"] == "model_not_supported_for_agent:generic_cli"

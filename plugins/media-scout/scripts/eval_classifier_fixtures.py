@@ -123,6 +123,7 @@ def _load_local_assessment() -> Any:
     if parent not in sys.path:
         sys.path.insert(0, parent)
     import importlib
+    import importlib.util
 
     pkg_name = plugin_dir.name.replace("-", "_")
     spec = importlib.util.spec_from_file_location(

@@ -172,3 +172,105 @@ def test_cli_list_platforms_and_simulate(tmp_path):
     assert data["status"] == "admitted"
     assert data["target_agent"] == "dry_run"
     assert "<untrusted_media_submission>" in data["prompt"]
+
+
+def test_webhook_server_query_path_and_empty_body(tmp_path, monkeypatch):
+    import os
+    import socket
+    import time
+    from urllib import error as urllib_error
+    from urllib import request as urllib_request
+
+    router_path = ROOT / "plugins" / "media-scout" / "scripts" / "agent_router.py"
+    cfg_path = tmp_path / "routing.json"
+    subprocess.run([sys.executable, "-I", str(router_path), "init-config", "--path", str(cfg_path)], check=True)
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["default_agent"] = "dry_run"
+    cfg["platforms"]["slack"]["enabled"] = True
+    cfg["platforms"]["slack"]["owner_ids"] = ["U1"]
+    cfg["platforms"]["webhook"]["enabled"] = True
+    cfg["platforms"]["webhook"]["owner_ids"] = ["U1"]
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    env = dict(os.environ)
+    env["MEDIA_SCOUT_WEBHOOK_SECRET"] = "wh-test-secret"
+    env["MEDIA_SCOUT_SLACK_SIGNING_SECRET"] = "sl-test-secret"
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(ADAPTERS_PATH), "run-webhook", "--config", str(cfg_path), "--port", str(port)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        ready_line = proc.stdout.readline()
+        assert json.loads(ready_line)["status"] == "listening"
+
+        # Empty body returns 400 (not 413).
+        empty_req = urllib_request.Request(
+            f"http://127.0.0.1:{port}/webhooks/webhook",
+            data=b"",
+            headers={"Content-Length": "0"},
+            method="POST",
+        )
+        try:
+            urllib_request.urlopen(empty_req, timeout=5)
+            raise AssertionError("expected HTTP 400")
+        except urllib_error.HTTPError as exc:
+            assert exc.code == 400
+
+        # Query string on Slack URL is stripped cleanly.
+        now_ts = str(int(time.time()))
+        slack_body = json.dumps({"type": "url_verification", "challenge": "ok-chal"}).encode("utf-8")
+        slack_sig = "v0=" + hmac.new(b"sl-test-secret", f"v0:{now_ts}:".encode() + slack_body, hashlib.sha256).hexdigest()
+        slack_req = urllib_request.Request(
+            f"http://127.0.0.1:{port}/webhooks/slack?retry=1",
+            data=slack_body,
+            headers={"X-Slack-Request-Timestamp": now_ts, "X-Slack-Signature": slack_sig},
+            method="POST",
+        )
+        with urllib_request.urlopen(slack_req, timeout=5) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["challenge"] == "ok-chal"
+
+        # Same event_id across webhook and slack does not collide.
+        wh_body = json.dumps({"event_id": "shared-1", "sender_id": "U1", "text": "https://www.instagram.com/reel/AbCdEf12345/"}).encode("utf-8")
+        wh_sig = "sha256=" + hmac.new(b"wh-test-secret", wh_body, hashlib.sha256).hexdigest()
+        wh_req = urllib_request.Request(
+            f"http://127.0.0.1:{port}/webhooks/webhook",
+            data=wh_body,
+            headers={"X-Media-Scout-Signature": wh_sig},
+            method="POST",
+        )
+        with urllib_request.urlopen(wh_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["results"][0]["status"] == "dry_run"
+
+        sl_msg = json.dumps(
+            {
+                "event_id": "shared-1",
+                "team_id": "T1",
+                "type": "event_callback",
+                "event": {"type": "message", "user": "U1", "channel": "C1", "ts": "1.2", "text": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+            }
+        ).encode("utf-8")
+        sl_msg_sig = "v0=" + hmac.new(b"sl-test-secret", f"v0:{now_ts}:".encode() + sl_msg, hashlib.sha256).hexdigest()
+        sl_msg_req = urllib_request.Request(
+            f"http://127.0.0.1:{port}/webhooks/slack?v=1",
+            data=sl_msg,
+            headers={"X-Slack-Request-Timestamp": now_ts, "X-Slack-Signature": sl_msg_sig},
+            method="POST",
+        )
+        with urllib_request.urlopen(sl_msg_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["results"][0]["status"] == "dry_run"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)

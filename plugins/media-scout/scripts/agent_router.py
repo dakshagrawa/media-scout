@@ -85,6 +85,7 @@ _SECRET_ENV_SUBSTRINGS = (
     "TELEGRAM_TOKEN",
     "SLACK_TOKEN",
     "SLACK_SIGNING",
+    "SIGNING_SECRET",
     "WHATSAPP_TOKEN",
     "WHATSAPP_ACCESS",
     "TEAMS_APP_PASSWORD",
@@ -94,6 +95,11 @@ _SECRET_ENV_SUBSTRINGS = (
     "AUTH_TOKEN",
     "ACCESS_TOKEN",
     "SECRET_KEY",
+    "CLIENT_SECRET",
+    "PRIVATE_KEY",
+    "SESSION_COOKIE",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
 )
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SHELL_BINARIES = {"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh"}
@@ -489,7 +495,7 @@ def dispatch_prompt(
     env = os.environ if environ is None else environ
     model = str(cfg.get("model") or DEFAULT_MODELS.get(agent, "")).strip()
     timeout_raw = cfg.get("timeout_s", DEFAULT_TIMEOUT_S)
-    timeout_s = max(10, min(600, int(timeout_raw) if isinstance(timeout_raw, int) else DEFAULT_TIMEOUT_S))
+    timeout_s = max(10, min(600, timeout_raw if type(timeout_raw) is int else DEFAULT_TIMEOUT_S))
     workdir = _valid_workdir(str(cfg.get("workdir") or "").strip())
 
     if agent == "dry_run":
@@ -751,6 +757,8 @@ def main(argv: list[str] | None = None) -> int:
                     if args.platform
                     else cfg["default_agent"]
                 )
+                if "model" not in cfg["agents"][target_name]:
+                    raise RouterError(f"model_not_supported_for_agent:{target_name}")
                 cfg["agents"][target_name]["model"] = args.model.strip()
             saved = save_routing_config(args.path, cfg)
             return _emit({"status": "ok", "config": saved})
