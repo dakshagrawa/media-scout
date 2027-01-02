@@ -45,6 +45,18 @@ def canonical_identity(value: str, *, allow_web: bool = False):
     return parsed.identity_key if parsed else None
 
 
+def _is_instagram_like_host(raw: str) -> bool:
+    try:
+        host = (urlsplit(raw).hostname or "").lower()
+    except ValueError:
+        return True
+    return (
+        host == "instagram.com"
+        or host.endswith(".instagram.com")
+        or host.startswith("instagram.com.")
+    )
+
+
 def extract_one_url(text: str):
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         return None
@@ -54,7 +66,7 @@ def extract_one_url(text: str):
         parsed = parse_instagram_url(raw)
         if parsed:
             candidates.append(parsed)
-        elif "instagram.com" in raw.lower():
+        elif _is_instagram_like_host(raw):
             return None
     distinct = {p[0] for p in candidates}
     if len(distinct) != 1 or not candidates:
