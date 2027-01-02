@@ -175,6 +175,13 @@ _HTML_TEMPLATE = r"""<!doctype html>
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .nowrap { white-space: nowrap; }
+    .col-title { min-width: 190px; }
+    .col-status { min-width: 118px; }
+    .col-harness { min-width: 156px; }
+    .col-model { min-width: 136px; }
+    .col-id-input { min-width: 128px; }
+    .col-actions { min-width: 170px; white-space: nowrap; }
     pre {
       margin: 10px 0 0;
       padding: 12px;
@@ -316,8 +323,8 @@ _HTML_TEMPLATE = r"""<!doctype html>
               <option value="D">D</option>
             </select>
           </label>
-          <label>Target repo filter
-            <input id="kb-filter-repo" type="text" placeholder="e.g. media-scout">
+          <label>Target repo filter (exact match)
+            <input id="kb-filter-repo" type="text" placeholder="Exact repo (e.g. media-scout)">
           </label>
         </div>
         <div class="row">
@@ -487,6 +494,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.dataset.platform = p;
 
         const nameTd = document.createElement("td");
+        nameTd.className = "nowrap";
         nameTd.textContent = p;
         tr.appendChild(nameTd);
 
@@ -499,6 +507,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(enTd);
 
         const agTd = document.createElement("td");
+        agTd.className = "col-harness";
         const agSel = document.createElement("select");
         agSel.dataset.field = "target_agent";
         const blankOpt = document.createElement("option");
@@ -516,6 +525,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(agTd);
 
         const ownTd = document.createElement("td");
+        ownTd.className = "col-id-input";
         const ownIn = document.createElement("input");
         ownIn.type = "text";
         ownIn.dataset.field = "owner_ids";
@@ -524,6 +534,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(ownTd);
 
         const chTd = document.createElement("td");
+        chTd.className = "col-id-input";
         const chIn = document.createElement("input");
         chIn.type = "text";
         chIn.dataset.field = "channel_ids";
@@ -532,6 +543,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(chTd);
 
         const thTd = document.createElement("td");
+        thTd.className = "col-id-input";
         const thIn = document.createElement("input");
         thIn.type = "text";
         thIn.dataset.field = "thread_id";
@@ -673,12 +685,15 @@ _HTML_TEMPLATE = r"""<!doctype html>
         const tr = document.createElement("tr");
 
         const idTd = document.createElement("td");
+        idTd.className = "nowrap";
         const idCode = document.createElement("code");
+        idCode.style.wordBreak = "normal";
         idCode.textContent = t.id;
         idTd.appendChild(idCode);
         tr.appendChild(idTd);
 
         const titleTd = document.createElement("td");
+        titleTd.className = "col-title";
         const titleDiv = document.createElement("div");
         titleDiv.textContent = t.title;
         titleTd.appendChild(titleDiv);
@@ -694,6 +709,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(titleTd);
 
         const stTd = document.createElement("td");
+        stTd.className = "col-status";
         const stSel = document.createElement("select");
         KB_STATUSES.forEach(s => {
           const opt = document.createElement("option");
@@ -706,6 +722,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(stTd);
 
         const hTd = document.createElement("td");
+        hTd.className = "col-harness";
         const hSel = document.createElement("select");
         HARNESS_OPTIONS.forEach(h => {
           const opt = document.createElement("option");
@@ -718,6 +735,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(hTd);
 
         const mTd = document.createElement("td");
+        mTd.className = "col-model";
         const mIn = document.createElement("input");
         mIn.type = "text";
         mIn.value = t.model_override || "";
@@ -726,6 +744,7 @@ _HTML_TEMPLATE = r"""<!doctype html>
         tr.appendChild(mTd);
 
         const actTd = document.createElement("td");
+        actTd.className = "col-actions";
         const actBox = document.createElement("div");
         actBox.className = "actions";
 
@@ -870,10 +889,15 @@ _HTML_TEMPLATE = r"""<!doctype html>
       if (activeTaskId === taskId) loadKanbanDetail(taskId);
     }
 
+    let kbRepoTimer = null;
     document.getElementById("kb-refresh-btn").addEventListener("click", loadKanbanTasks);
     document.getElementById("kb-filter-status").addEventListener("change", loadKanbanTasks);
     document.getElementById("kb-filter-bucket").addEventListener("change", loadKanbanTasks);
     document.getElementById("kb-filter-repo").addEventListener("change", loadKanbanTasks);
+    document.getElementById("kb-filter-repo").addEventListener("input", () => {
+      if (kbRepoTimer) clearTimeout(kbRepoTimer);
+      kbRepoTimer = setTimeout(loadKanbanTasks, 250);
+    });
 
     document.getElementById("kb-comment-btn").addEventListener("click", async () => {
       if (!activeTaskId) return;
