@@ -427,3 +427,169 @@ def test_cli_smoke(tmp_path):
     assert run("comment", "c1", "--author", "owner", "--body", "looks good").returncode == 0
     assert json.loads(run("dispatch-one", "--task-id", "c1", "--dry-run").stdout)["status"] == "dry_run"
     assert json.loads(run("show", "c1").stdout)["comments"][0]["body"] == "looks good"
+
+
+def test_settings_ui_kanban_board_endpoints_and_security(tmp_path):
+    from html.parser import HTMLParser
+    import shutil
+    from urllib import error as urllib_error
+    from urllib import request as urllib_request
+
+    ui_path = ROOT / "plugins" / "media-scout" / "scripts" / "settings_ui.py"
+    kanban = _load("kanban_core_ui_test", KANBAN_PATH)
+    ui = _load("settings_ui_kanban_test", ui_path)
+
+    cfg_path = tmp_path / "routing.json"
+    db_path = tmp_path / "kanban.db"
+    kanban.init_db(db_path, now=1000)
+    kanban.create_task(
+        db_path,
+        "Board UI <script>alert(1)</script> task",
+        task_id="kb-1",
+        status="ready",
+        bucket="A",
+        target_repo="media-scout",
+        now=1000,
+    )
+    kanban.create_task(
+        db_path,
+        "Blocked item",
+        task_id="kb-2",
+        status="blocked",
+        bucket="C",
+        target_repo="other-repo",
+        now=1001,
+    )
+
+    server, token = ui.create_server(cfg_path, host="127.0.0.1", port=0, token="kb-csrf-tok", kanban_db=db_path)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        # Query string on root works and inline JS has zero innerHTML & valid syntax.
+        with urllib_request.urlopen(f"{base}/?tab=kanban", timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Referrer-Policy") == "no-referrer"
+            assert resp.headers.get("X-Frame-Options") == "DENY"
+            assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+            html = resp.read().decode("utf-8")
+            assert "innerHTML" not in html
+            assert "outerHTML" not in html
+
+            class _ScriptGrabber(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self.active = False
+                    self.parts: list[str] = []
+
+                def handle_starttag(self, tag, attrs):
+                    if tag.lower() == "script":
+                        self.active = True
+
+                def handle_endtag(self, tag):
+                    if tag.lower() == "script":
+                        self.active = False
+
+                def handle_data(self, data):
+                    if self.active:
+                        self.parts.append(data)
+
+            parser = _ScriptGrabber()
+            parser.feed(html)
+            script_src = "".join(parser.parts)
+            assert script_src.strip()
+            if shutil.which("node"):
+                js_file = tmp_path / "board_inline.js"
+                js_file.write_text(script_src, encoding="utf-8")
+                chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
+                assert chk.returncode == 0, chk.stderr
+
+        # Unauthenticated kanban GET fails closed with 401.
+        with pytest.raises(urllib_error.HTTPError) as exc_401:
+            urllib_request.urlopen(f"{base}/api/kanban/tasks", timeout=5)
+        assert exc_401.value.code == 401
+
+        # Empty body PUT returns 400 (not 413).
+        empty_req = urllib_request.Request(
+            f"{base}/api/config",
+            data=b"",
+            headers={"X-Media-Scout-Token": token, "Content-Type": "application/json", "Content-Length": "0"},
+            method="PUT",
+        )
+        with pytest.raises(urllib_error.HTTPError) as exc_400:
+            urllib_request.urlopen(empty_req, timeout=5)
+        assert exc_400.value.code == 400
+
+        # Filter by status/bucket/repo.
+        f_req = urllib_request.Request(
+            f"{base}/api/kanban/tasks?status=ready&bucket=A&repo=media-scout",
+            headers={"X-Media-Scout-Token": token},
+        )
+        with urllib_request.urlopen(f_req, timeout=5) as resp:
+            listed = json.loads(resp.read().decode("utf-8"))
+        assert listed["auto_routing_enabled"] is False
+        assert [t["id"] for t in listed["tasks"]] == ["kb-1"]
+        assert listed["stats"]["total"] == 2
+
+        # Cross-origin PATCH blocked with 403.
+        bad_origin = urllib_request.Request(
+            f"{base}/api/kanban/tasks/kb-1",
+            data=json.dumps({"target_harness": "codex_cli"}).encode("utf-8"),
+            headers={
+                "X-Media-Scout-Token": token,
+                "Content-Type": "application/json",
+                "Origin": "https://evil.example",
+            },
+            method="PATCH",
+        )
+        with pytest.raises(urllib_error.HTTPError) as exc_403:
+            urllib_request.urlopen(bad_origin, timeout=5)
+        assert exc_403.value.code == 403
+
+        # Valid PATCH edits harness & model override.
+        patch_req = urllib_request.Request(
+            f"{base}/api/kanban/tasks/kb-1",
+            data=json.dumps({"target_harness": "codex_cli", "model_override": "o4-mini"}).encode("utf-8"),
+            headers={"X-Media-Scout-Token": token, "Content-Type": "application/json"},
+            method="PATCH",
+        )
+        with urllib_request.urlopen(patch_req, timeout=5) as resp:
+            patched = json.loads(resp.read().decode("utf-8"))
+        assert patched["task"]["target_harness"] == "codex_cli"
+        assert patched["task"]["model_override"] == "o4-mini"
+
+        # Add comment & inspect detail.
+        cmt_req = urllib_request.Request(
+            f"{base}/api/kanban/tasks/kb-1/comment",
+            data=json.dumps({"author": "owner", "body": "checked in UI"}).encode("utf-8"),
+            headers={"X-Media-Scout-Token": token, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib_request.urlopen(cmt_req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["comment"]["body"] == "checked in UI"
+
+        det_req = urllib_request.Request(f"{base}/api/kanban/tasks/kb-1", headers={"X-Media-Scout-Token": token})
+        with urllib_request.urlopen(det_req, timeout=5) as resp:
+            detail = json.loads(resp.read().decode("utf-8"))
+        assert detail["comments"][0]["body"] == "checked in UI"
+        assert len(detail["events"]) >= 3
+
+        # Dry-run preview returns framed prompt without mutating task status.
+        dry_req = urllib_request.Request(
+            f"{base}/api/kanban/tasks/kb-1/dry-run",
+            data=json.dumps({}).encode("utf-8"),
+            headers={"X-Media-Scout-Token": token, "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib_request.urlopen(dry_req, timeout=5) as resp:
+            dry = json.loads(resp.read().decode("utf-8"))
+        assert dry["status"] == "dry_run"
+        assert dry["intended_harness"] == "codex_cli"
+        assert dry["model"] == "o4-mini"
+        assert "<untrusted_media_submission>" in dry["prompt"]
+        assert kanban.get_task_detail(db_path, "kb-1")["task"]["status"] == "ready"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
