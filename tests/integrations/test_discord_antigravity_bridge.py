@@ -152,12 +152,33 @@ def test_agy_cli_dispatch_uses_gemini_helium_low_and_strips_bot_token(monkeypatc
             "PATH": "/usr/bin",
             "MEDIA_SCOUT_DISCORD_BOT_TOKEN": "fixture-value",
             "CUSTOM_BOT_TOKEN": "fixture-value-2",
+            "ANTIGRAVITY_CSRF_TOKEN": "fixture-csrf",
+            "AUTH_TOKEN": "fixture-auth",
+            "GITHUB_ACCESS_TOKEN": "fixture-gh",
+            "MEDIA_SCOUT_SLACK_SIGNING_SECRET": "fixture-slack",
+            "MEDIA_SCOUT_WEBHOOK_SECRET": "fixture-webhook",
+            "CLIENT_SECRET": "fixture-client",
+            "PRIVATE_KEY": "fixture-pk",
+            "SESSION_COOKIE": "fixture-cookie",
+            "GH_TOKEN": "fixture-ght",
         },
     )
     assert result["status"] == "ok"
     assert captured["kwargs"]["shell"] is False
-    assert "MEDIA_SCOUT_DISCORD_BOT_TOKEN" not in captured["kwargs"]["env"]
-    assert "CUSTOM_BOT_TOKEN" not in captured["kwargs"]["env"]
+    for leaked in (
+        "MEDIA_SCOUT_DISCORD_BOT_TOKEN",
+        "CUSTOM_BOT_TOKEN",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "AUTH_TOKEN",
+        "GITHUB_ACCESS_TOKEN",
+        "MEDIA_SCOUT_SLACK_SIGNING_SECRET",
+        "MEDIA_SCOUT_WEBHOOK_SECRET",
+        "CLIENT_SECRET",
+        "PRIVATE_KEY",
+        "SESSION_COOKIE",
+        "GH_TOKEN",
+    ):
+        assert leaked not in captured["kwargs"]["env"]
     argv = captured["argv"]
     assert "--model" in argv and argv[argv.index("--model") + 1] == "gemini-helium-low"
     assert "--agent" in argv and argv[argv.index("--agent") + 1] == "media-scout"

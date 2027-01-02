@@ -85,6 +85,7 @@ _SECRET_ENV_SUBSTRINGS = (
     "TELEGRAM_TOKEN",
     "SLACK_TOKEN",
     "SLACK_SIGNING",
+    "SIGNING_SECRET",
     "WHATSAPP_TOKEN",
     "WHATSAPP_ACCESS",
     "TEAMS_APP_PASSWORD",
@@ -94,6 +95,11 @@ _SECRET_ENV_SUBSTRINGS = (
     "AUTH_TOKEN",
     "ACCESS_TOKEN",
     "SECRET_KEY",
+    "CLIENT_SECRET",
+    "PRIVATE_KEY",
+    "SESSION_COOKIE",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
 )
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SHELL_BINARIES = {"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh"}
