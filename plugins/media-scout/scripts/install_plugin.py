@@ -43,8 +43,8 @@ def install_plugin(
     dst = default_destination(target) if dest is None else dest.expanduser().resolve()
     if not (src / "sources.py").is_file() or not (src / "plugin.json").is_file():
         raise ValueError("invalid_plugin_source_directory")
-    if dst == src:
-        raise ValueError("destination_matches_source")
+    if dst == src or src in dst.parents:
+        raise ValueError("destination_inside_source")
 
     preserve_disabled: bool | None = None
     existing_manifest = dst / "plugin.json"
@@ -63,7 +63,10 @@ def install_plugin(
         for fname in sorted(filenames):
             if fname.endswith((".pyc", ".pyo")):
                 continue
-            files_to_copy.append(base / fname)
+            candidate = base / fname
+            if candidate.is_symlink():
+                raise ValueError("symlink_source_refused")
+            files_to_copy.append(candidate)
 
     if dry_run:
         return {
