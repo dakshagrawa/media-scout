@@ -1,10 +1,10 @@
 """Offline tests for plugins/media-scout/scripts/settings_ui.py."""
 from __future__ import annotations
 
+from html.parser import HTMLParser
 import importlib.util
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -56,12 +56,32 @@ def test_settings_ui_auth_save_and_simulate(tmp_path):
             assert "Media Scout Routing Settings" in html
             assert 'export MEDIA_SCOUT_ROUTING_CONFIG=""' not in html
             assert 'export MEDIA_SCOUT_ROUTING_CONFIG=\\"' in html
-            script_match = re.search(r"<script>(.*)</script>", html, re.DOTALL)
-            assert script_match is not None
-            assert 'const TOKEN = "fixed-test-token";' in script_match.group(1)
+            class _ScriptExtractor(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self._in_script = False
+                    self.parts: list[str] = []
+
+                def handle_starttag(self, tag, attrs):
+                    if tag.lower() == "script":
+                        self._in_script = True
+
+                def handle_endtag(self, tag):
+                    if tag.lower() == "script":
+                        self._in_script = False
+
+                def handle_data(self, data):
+                    if self._in_script:
+                        self.parts.append(data)
+
+            parser = _ScriptExtractor()
+            parser.feed(html)
+            script_src = "".join(parser.parts)
+            assert script_src.strip()
+            assert 'const TOKEN = "fixed-test-token";' in script_src
             if shutil.which("node"):
                 js_file = tmp_path / "inline_check.js"
-                js_file.write_text(script_match.group(1), encoding="utf-8")
+                js_file.write_text(script_src, encoding="utf-8")
                 chk = subprocess.run(
                     ["node", "--check", str(js_file)],
                     text=True,
