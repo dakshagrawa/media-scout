@@ -62,3 +62,20 @@ def test_eval_classifier_fixtures_dry_run_and_scoring():
     bad = mod.score_predictions({"on_topic_python_ci": "irrelevant"})
     assert bad["qualified"] is False
     assert bad["correct"] == 0
+
+    loader_check = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            (
+                f"import sys; sys.path.insert(0, {str(EVAL_PATH.parent)!r}); "
+                "import eval_classifier_fixtures as m; "
+                "la = m._load_local_assessment(); assert hasattr(la, 'model_revision')"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert loader_check.returncode == 0, loader_check.stderr
