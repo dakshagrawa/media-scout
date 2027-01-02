@@ -50,7 +50,28 @@ _ALLOWED_CDN_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
 _ALLOWED_MIME_PREFIXES = ("video/", "image/", "audio/")
 _ALLOWED_MIME_EXACT = {"application/pdf"}
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_SECRET_ENV_SUBSTRINGS = ("DISCORD_BOT_TOKEN", "BOT_TOKEN", "DISCORD_TOKEN", "API_KEY", "SECRET_KEY")
+_SECRET_ENV_SUBSTRINGS = (
+    "BOT_TOKEN",
+    "DISCORD_TOKEN",
+    "TELEGRAM_TOKEN",
+    "SLACK_TOKEN",
+    "SLACK_SIGNING",
+    "SIGNING_SECRET",
+    "WHATSAPP_TOKEN",
+    "WHATSAPP_ACCESS",
+    "TEAMS_APP_PASSWORD",
+    "WEBHOOK_SECRET",
+    "CSRF_TOKEN",
+    "API_KEY",
+    "AUTH_TOKEN",
+    "ACCESS_TOKEN",
+    "SECRET_KEY",
+    "CLIENT_SECRET",
+    "PRIVATE_KEY",
+    "SESSION_COOKIE",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+)
 
 
 class BridgeError(Exception):
@@ -372,13 +393,17 @@ def build_antigravity_prompt(submission: AdmittedSubmission) -> str:
 
 
 def _sanitized_child_env(environ: Mapping[str, str]) -> dict[str, str]:
-    clean: dict[str, str] = {}
-    for key, value in environ.items():
-        upper = key.upper()
-        if any(token in upper for token in _SECRET_ENV_SUBSTRINGS):
-            continue
-        clean[key] = value
-    return clean
+    try:
+        router = _load_agent_router()
+        return router.sanitized_child_env(environ)
+    except BridgeError:
+        clean: dict[str, str] = {}
+        for key, value in environ.items():
+            upper = key.upper()
+            if any(token in upper for token in _SECRET_ENV_SUBSTRINGS):
+                continue
+            clean[key] = value
+        return clean
 
 
 def _validate_loopback_address(address: str) -> str:
