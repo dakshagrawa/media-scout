@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 from typing import Any, Mapping
 from urllib import error as urllib_error
@@ -544,6 +545,7 @@ def run_webhook_server(config_path: str | Path, *, host: str = "127.0.0.1", port
     sources = _load_sources_module()
     seen_order: deque[str] = deque(maxlen=512)
     seen_ids: set[str] = set()
+    seen_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -560,7 +562,8 @@ def run_webhook_server(config_path: str | Path, *, host: str = "127.0.0.1", port
             self.wfile.write(data)
 
         def do_POST(self) -> None:  # noqa: N802
-            route = self.path.strip("/").removeprefix("webhooks/").lower()
+            path_only = urlsplit(self.path).path
+            route = path_only.strip("/").removeprefix("webhooks/").lower()
             if route not in {"slack", "teams", "google_chat", "whatsapp", "webhook", "telegram"}:
                 self._send_json(404, {"status": "not_found"})
                 return
@@ -569,7 +572,10 @@ def run_webhook_server(config_path: str | Path, *, host: str = "127.0.0.1", port
             except ValueError:
                 self._send_json(400, {"status": "invalid_length"})
                 return
-            if length <= 0 or length > MAX_WEBHOOK_BYTES:
+            if length <= 0:
+                self._send_json(400, {"status": "invalid_length"})
+                return
+            if length > MAX_WEBHOOK_BYTES:
                 self._send_json(413, {"status": "payload_too_large"})
                 return
             raw = self.rfile.read(length)
@@ -609,16 +615,21 @@ def run_webhook_server(config_path: str | Path, *, host: str = "127.0.0.1", port
                 return
             results: list[dict[str, Any]] = []
             for event in _normalize_for_route(route, payload):
-                status, reason, sub = admit_chat_event(
-                    event, plat_cfg, seen_ids=seen_ids, sources_module=sources
-                )
-                if status != "admitted" or sub is None:
-                    results.append({"status": status, "reason": reason})
-                    continue
-                if len(seen_order) == seen_order.maxlen:
-                    seen_ids.discard(seen_order.popleft())
-                seen_order.append(sub.event_id)
-                seen_ids.add(sub.event_id)
+                dedupe_key = f"{route}:{event.workspace_id}:{event.channel_id}:{event.event_id}"
+                with seen_lock:
+                    if dedupe_key in seen_ids:
+                        results.append({"status": "ignored", "reason": "duplicate_event_id"})
+                        continue
+                    status, reason, sub = admit_chat_event(
+                        event, plat_cfg, seen_ids=None, sources_module=sources
+                    )
+                    if status != "admitted" or sub is None:
+                        results.append({"status": status, "reason": reason})
+                        continue
+                    if len(seen_order) == seen_order.maxlen:
+                        seen_ids.discard(seen_order.popleft())
+                    seen_order.append(dedupe_key)
+                    seen_ids.add(dedupe_key)
                 try:
                     dispatched = router.dispatch_prompt(
                         build_submission_prompt(sub),
@@ -640,7 +651,12 @@ def run_webhook_server(config_path: str | Path, *, host: str = "127.0.0.1", port
 
     server = ThreadingHTTPServer((host, port), Handler)
     print(json.dumps({"status": "listening", "host": host, "port": port, "auto_routing_enabled": False}), flush=True)
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
     return 0
 
 
